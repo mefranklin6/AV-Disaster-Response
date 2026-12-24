@@ -1,0 +1,21 @@
+# Pub workspace for AV-Disaster-Response. Run `flutter pub get` here once to
+# resolve every package. See CLAUDE.md for the layout.
+name: av_disaster_response_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+workspace:
+  - app
+  - packages/adr_core
+  - packages/adr_sources
+  - packages/adr_netscan
+  - tools/mock_servers
+
+# The local database is encrypted with SQLite3 Multiple Ciphers (MIT),
+# selected through package:sqlite3's build hook.
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc

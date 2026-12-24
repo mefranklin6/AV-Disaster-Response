@@ -1,0 +1,16 @@
+# Code generation for the app. Only drift uses it: run
+# `dart run build_runner build` from app/ after changing
+# lib/data/database/tables.dart or app_database.dart.
+targets:
+  $default:
+    builders:
+      drift_dev:
+        generate_for:
+          - lib/data/database/**.dart
+        options:
+          # Times are stored as plain integer columns by the store itself.
+          store_date_time_values_as_text: false
+          sql:
+            dialect: sqlite
+            options:
+              version: "3.45"

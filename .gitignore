@@ -1,0 +1,84 @@
+# Root ignore rules for the AV-Disaster-Response pub workspace.
+# Package folders keep their own template .gitignore files; these rules
+# cover the whole tree.
+
+# Dart / Flutter / pub
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+coverage/
+**/doc/api/
+*.g.dart.tmp
+.widget_preview/
+migrate_working_dir/
+
+# The workspace lockfile at the root is committed (app build is pinned).
+# Package-level lockfiles are never created in a workspace; ignore strays.
+packages/*/pubspec.lock
+tools/*/pubspec.lock
+app/pubspec.lock
+
+# IDEs and editors
+*.iml
+*.ipr
+*.iws
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*~
+.history/
+
+# Windows / Visual Studio
+Thumbs.db
+desktop.ini
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+.vs/
+x64/
+x86/
+
+# macOS (contributors on other machines)
+.DS_Store
+
+# Logs and crash dumps
+*.log
+*.dmp
+
+# Local secrets and site configuration (never commit)
+*.local.json
+*.local.yaml
+*.local.yml
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+/secrets/
+
+# Local app data, exports and databases created while testing
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+/exports/
+
+# Mock server and simulator output
+tools/mock_servers/out/
+tools/mock_servers/output/
+mock_output/
+
+# Release packaging (CI)
+/dist/
+*.zip
+/sbom*.json
+/licenses-report.md

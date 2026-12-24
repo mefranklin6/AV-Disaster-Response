@@ -1,0 +1,22 @@
+name: adr_netscan
+description: >-
+  Network baseline scanning for AV-Disaster-Response: rate-limited ICMP
+  sweeps, reverse DNS, MAC lookup and IEEE OUI vendor lookup. Windows in v1.
+publish_to: none
+version: 0.1.0
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  adr_core:
+    path: ../adr_core
+  clock: ^1.1.3
+  csv: ^8.1.0
+  ffi: ^2.2.0
+  meta: ^1.19.0
+
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.30.0

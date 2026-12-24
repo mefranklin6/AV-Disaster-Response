@@ -1,0 +1,8 @@
+# Lints for the repository scripts in tool/. They run from the workspace
+# root, which resolves package:lints and package:test through the shared
+# workspace resolution.
+include: package:lints/recommended.yaml
+
+linter:
+  rules:
+    - avoid_print

@@ -1,0 +1,122 @@
+# Format, analyze, test, Windows integration test, license check and
+# Windows release build.
+# Every action is pinned to a full commit SHA; Dependabot keeps them current.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Analyze, test and build (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.50.x
+          cache: true
+
+      - name: Show versions
+        run: |
+          flutter --version
+          dart --version
+
+      - name: Resolve workspace dependencies
+        run: flutter pub get
+
+      - name: Check formatting
+        run: >-
+          dart format --output=none --set-exit-if-changed
+          packages/adr_core/lib packages/adr_core/test
+          packages/adr_sources/lib packages/adr_sources/test
+          packages/adr_netscan/lib packages/adr_netscan/test
+          tools/mock_servers/lib tools/mock_servers/test
+          app/lib app/test app/integration_test
+          tool
+
+      - name: Analyze workspace
+        run: flutter analyze
+
+      - name: Test adr_core
+        working-directory: packages/adr_core
+        run: dart test
+
+      - name: Test adr_sources
+        working-directory: packages/adr_sources
+        run: dart test
+
+      - name: Test adr_netscan
+        working-directory: packages/adr_netscan
+        run: dart test
+
+      - name: Test mock_servers
+        working-directory: tools/mock_servers
+        run: dart test
+
+      - name: Test repository tools
+        run: dart test tool/test
+
+      - name: Test app
+        working-directory: app
+        run: flutter test
+
+      # The Windows build over the mock servers, in demo mode: detection,
+      # confirm, plan, close and the after-action export, plus the native
+      # window caption and minimum size. It builds and opens a debug app.
+      - name: Integration test (Windows)
+        working-directory: app
+        timeout-minutes: 20
+        run: flutter test integration_test -d windows
+
+      - name: Check dependency licenses
+        run: |
+          mkdir -p build
+          dart run tool/check_licenses.dart --markdown build/licenses-report.md
+
+      - name: Generate SBOM
+        run: dart run tool/sbom.dart --output build/sbom.cdx.json
+
+      - name: Build Windows release
+        working-directory: app
+        run: flutter build windows --release
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: av-disaster-response-windows-x64-${{ github.sha }}
+          path: app/build/windows/x64/runner/Release/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload license report and SBOM
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: supply-chain-${{ github.sha }}
+          path: |
+            build/licenses-report.md
+            build/sbom.cdx.json
+          if-no-files-found: warn
+          retention-days: 14

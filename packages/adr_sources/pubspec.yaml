@@ -1,0 +1,32 @@
+name: adr_sources
+description: >-
+  Read-only data-source adapters for AV-Disaster-Response: Extron GVE,
+  AV-System-Metrics v2, NetDisco, Astra Schedule 8, and CSV/ICS schedule
+  files.
+publish_to: none
+version: 0.1.0
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  adr_core:
+    path: ../adr_core
+  avsm_client:
+    git:
+      url: https://github.com/mefranklin6/AV-System-Metrics.git
+      ref: 7c4d45199a42184fd9e55286dbbd2625b6b92bf9
+      path: packages/avsm_client
+  clock: ^1.1.3
+  collection: ^1.19.1
+  crypto: ^3.0.8
+  csv: ^8.1.0
+  http: ^1.7.0
+  meta: ^1.19.0
+
+dev_dependencies:
+  lints: ^6.1.0
+  mock_servers:
+    path: ../../tools/mock_servers
+  test: ^1.30.0

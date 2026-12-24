@@ -1,0 +1,161 @@
+# Builds and publishes a Windows release when a v* tag is pushed.
+#
+# Artifacts attached to the GitHub release:
+#   AV-Disaster-Response-<tag>-windows-x64.zip   the app folder
+#   AV-Disaster-Response-<tag>-sbom.cdx.json     CycloneDX 1.5 SBOM
+#   AV-Disaster-Response-<tag>-licenses.md       third-party license report
+#   SHA256SUMS.txt                               checksums of the files above
+#
+# Optional code signing. The signing step runs only when these repository
+# secrets exist; without them the release is published unsigned.
+#   WINDOWS_SIGNING_CERT_BASE64    base64 of a code-signing .pfx file
+#   WINDOWS_SIGNING_CERT_PASSWORD  password for that .pfx
+# Optional repository variable:
+#   WINDOWS_SIGNING_TIMESTAMP_URL  RFC 3161 timestamp server
+#                                  (default http://timestamp.digicert.com)
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Windows release
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ github.ref_name }}
+      # Secrets cannot appear in `if:`; expose only whether one is set.
+      HAS_SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT_BASE64 != '' }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.50.x
+          cache: true
+
+      - name: Resolve workspace dependencies
+        run: flutter pub get
+
+      - name: Check dependency licenses
+        run: |
+          mkdir -p dist
+          dart run tool/check_licenses.dart --quiet \
+            --markdown "dist/AV-Disaster-Response-${TAG}-licenses.md"
+
+      - name: Test
+        run: |
+          (cd packages/adr_core && dart test)
+          (cd packages/adr_sources && dart test)
+          (cd packages/adr_netscan && dart test)
+          (cd tools/mock_servers && dart test)
+          dart test tool/test
+          (cd app && flutter test)
+
+      - name: Build Windows release
+        working-directory: app
+        run: |
+          version="${TAG#v}"
+          flutter build windows --release --build-name="${version%%+*}"
+
+      - name: Sign executables
+        if: env.HAS_SIGNING_CERT == 'true'
+        shell: pwsh
+        env:
+          SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
+          TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_CERT))
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
+              Where-Object { $_.FullName -match '\\x64\\' } |
+              Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $signtool) { throw 'signtool.exe not found' }
+            $files = Get-ChildItem 'app/build/windows/x64/runner/Release' -Recurse -Include *.exe, *.dll
+            & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:SIGNING_PASSWORD `
+              /tr $env:TIMESTAMP_URL /td SHA256 $files.FullName
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed with exit code $LASTEXITCODE" }
+          } finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Compress-Archive -Path 'app/build/windows/x64/runner/Release/*' `
+            -DestinationPath "dist/AV-Disaster-Response-$env:TAG-windows-x64.zip"
+
+      - name: Generate SBOM
+        run: |
+          version="${TAG#v}"
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
+            dart run tool/sbom.dart --version "${version}" \
+            --output "dist/AV-Disaster-Response-${TAG}-sbom.cdx.json"
+
+      - name: Write checksums
+        working-directory: dist
+        run: |
+          sha256sum -- AV-Disaster-Response-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+
+      - name: Verify checksums
+        working-directory: dist
+        run: sha256sum --check SHA256SUMS.txt
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=()
+          if [[ "${TAG}" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "${TAG}" dist/* \
+            --verify-tag \
+            --title "AV Disaster Response ${TAG}" \
+            --generate-notes \
+            "${prerelease[@]}"

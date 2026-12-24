@@ -1,0 +1,55 @@
+# Dependency vulnerability scanning.
+# - OSV-Scanner checks pubspec.lock weekly, on pushes to main and on PRs.
+# - Dependency review blocks PRs that add known-vulnerable dependencies.
+name: Security
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - pubspec.lock
+      - "**/pubspec.yaml"
+      - .github/workflows/security.yml
+  pull_request:
+  schedule:
+    # Mondays 06:17 UTC.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  osv-scan:
+    name: OSV-Scanner
+    # The reusable workflow's job needs these to upload SARIF to code scanning.
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+    with:
+      scan-args: |-
+        --lockfile=pubspec.lock
+      # Fork PRs get a read-only token and cannot upload SARIF.
+      upload-sarif: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          # License policy is enforced by tool/check_licenses.dart in CI,
+          # which reads the actual LICENSE files.
+          license-check: false
+          comment-summary-in-pr: never
